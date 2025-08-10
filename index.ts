@@ -2,36 +2,49 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { spawn } from "node:child_process";
 import { z } from "zod";
-import { extname } from "node:path";
+import path from "node:path";
+import fs from "node:fs/promises";
+
+export async function findExecutable(name: string): Promise<string | null> {
+  const isWindows = process.platform === "win32";
+  const paths = process.env.PATH?.split(isWindows ? ";" : ":") || [];
+  const extensions = isWindows
+    ? process.env.PATHEXT?.split(";") || [".exe", ".cmd", ".bat"]
+    : [""];
+
+  for (const dir of paths) {
+    for (const ext of extensions) {
+      const fullPath = path.join(dir, name + ext);
+      try {
+        await fs.access(fullPath, fs.constants.F_OK | fs.constants.X_OK);
+        return fullPath;
+      } catch {
+        // File not found or not executable
+      }
+    }
+  }
+  return null;
+}
 
 // Function to determine the gemini-cli command and its initial arguments
 export async function decideGeminiCliCommand(
   allowNpx: boolean,
 ): Promise<{ command: string; initialArgs: string[] }> {
-  return new Promise((resolve, reject) => {
-    const isWindows = process.platform === "win32";
-    const whichCmd = isWindows ? "where" : "which";
-    const child = spawn(whichCmd, ["gemini"]);
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolve({ command: "gemini", initialArgs: [] });
-      } else if (allowNpx) {
-        resolve({
-          command: "npx",
-          initialArgs: ["https://github.com/google-gemini/gemini-cli"],
-        });
-      } else {
-        reject(
-          new Error(
-            "gemini not found globally and --allow-npx option not specified.",
-          ),
-        );
-      }
-    });
-    child.on("error", (err) => {
-      reject(err);
-    });
-  });
+  const geminiPath = await findExecutable("gemini");
+  if (geminiPath) {
+    return { command: geminiPath, initialArgs: [] };
+  }
+
+  if (allowNpx) {
+    return {
+      command: "npx",
+      initialArgs: ["https://github.com/google-gemini/gemini-cli"],
+    };
+  }
+
+  throw new Error(
+    "gemini not found globally and --allow-npx option not specified.",
+  );
 }
 
 // Function to execute gemini-cli command
@@ -232,7 +245,7 @@ export async function executeGeminiAnalyzeFile(
   const parsedArgs = GeminiAnalyzeFileParametersSchema.parse(args);
 
   // Check if file extension is supported
-  const fileExtension = extname(parsedArgs.filePath).toLowerCase();
+  const fileExtension = path.extname(parsedArgs.filePath).toLowerCase();
   if (!SUPPORTED_EXTENSIONS.includes(fileExtension)) {
     throw new Error(
       `Unsupported file type: ${fileExtension}. Supported types are:\n` +

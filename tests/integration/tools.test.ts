@@ -24,7 +24,7 @@ describe("MCP Gemini CLI Integration Tests", () => {
       try {
         // Test without npx fallback
         const cmdWithoutNpx = await decideGeminiCliCommand(false);
-        expect(cmdWithoutNpx.command).toBe("gemini");
+        expect(cmdWithoutNpx.command).toContain("gemini");
         expect(cmdWithoutNpx.initialArgs).toEqual([]);
       } catch (error) {
         // If gemini-cli is not installed, it should throw the expected error
@@ -35,7 +35,9 @@ describe("MCP Gemini CLI Integration Tests", () => {
 
       // Test with npx fallback
       const cmdWithNpx = await decideGeminiCliCommand(true);
-      expect(cmdWithNpx.command).toBeOneOf(["gemini", "npx"]);
+      expect(
+        ["gemini", "npx"].some((cmd) => cmdWithNpx.command.includes(cmd)),
+      ).toBe(true);
       if (cmdWithNpx.command === "npx") {
         expect(cmdWithNpx.initialArgs).toEqual([
           "https://github.com/google-gemini/gemini-cli",
@@ -47,7 +49,7 @@ describe("MCP Gemini CLI Integration Tests", () => {
       try {
         // Try to execute a command that will likely fail
         const result = await executeGeminiCli(
-          { command: "gemini", initialArgs: [] },
+          await decideGeminiCliCommand(false),
           ["--invalid-flag-that-does-not-exist"],
         );
         // If it somehow succeeds, check that we got a string
